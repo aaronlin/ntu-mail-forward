@@ -208,7 +208,7 @@ class AuditForwardIntegrationTest(unittest.TestCase):
             audit_csv = Path(tmp) / "audit.csv"
             with redirect_stdout(StringIO()):
                 code = cleanup_expired(
-                    pop3, state, state_file, audit_csv
+                    pop3, pop3.uid_map, state, state_file, audit_csv
                 )
             saved = load_state(state_file)
 

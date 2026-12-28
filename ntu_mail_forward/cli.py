@@ -5,8 +5,9 @@ import csv
 import poplib
 import smtplib
 import sys
+import time
 from collections import Counter
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, suppress
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
@@ -137,6 +138,29 @@ def run_accounts(args: argparse.Namespace) -> int:
     return 0
 
 
+def open_mailbox(
+    account: AccountConfig, *, retry: bool
+) -> tuple[poplib.POP3_SSL, dict[int, str]]:
+    delays = (10, 30, 60) if retry else ()
+    attempt = 0
+    while True:
+        try:
+            pop3 = connect_pop3(account)
+            try:
+                return pop3, fetch_uid_map(pop3)
+            except BaseException:
+                with suppress(Exception):
+                    pop3.close()
+                raise
+        except OSError as exc:
+            if attempt == len(delays):
+                raise
+            delay = delays[attempt]
+            attempt += 1
+            print(f"POP3 {type(exc).__name__}: retry {attempt}/{len(delays)} in {delay}s")
+            time.sleep(delay)
+
+
 def run_single_account(args: argparse.Namespace, account: AccountConfig) -> int:
     state_file = account.state_file
     audit_csv = account.audit_csv
@@ -144,11 +168,10 @@ def run_single_account(args: argparse.Namespace, account: AccountConfig) -> int:
         raise SystemExit("Missing state or audit path.")
 
     state = load_state(state_file)
-    pop3 = connect_pop3(account)
+    pop3, uid_map = open_mailbox(account, retry=args.cleanup_expired or args.audit_forward)
     if args.cleanup_expired:
-        return cleanup_expired(pop3, state, state_file, audit_csv)
+        return cleanup_expired(pop3, uid_map, state, state_file, audit_csv)
     try:
-        uid_map = fetch_uid_map(pop3)
         current_uids = set(uid_map.values())
 
         if args.init:
@@ -300,6 +323,7 @@ def audit_forward(
 
 def cleanup_expired(
     pop3: poplib.POP3_SSL,
+    uid_map: dict[int, str],
     state: MailState,
     state_file: Path,
     audit_csv: Path,
@@ -309,7 +333,7 @@ def cleanup_expired(
     counts: Counter[str] = Counter()
 
     try:
-        uid_to_number = {uid: number for number, uid in fetch_uid_map(pop3).items()}
+        uid_to_number = {uid: number for number, uid in uid_map.items()}
         for uid, record in sorted(state.records.items()):
             if record.deleted_at or not record.delete_after:
                 continue
