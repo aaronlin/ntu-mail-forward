@@ -103,8 +103,9 @@ error_notifications:
   to: alerts@example.com
 ```
 
-Failure notifications are sent through the first configured account's NTU SMTP
-settings.
+`--audit-forward` 和 `--cleanup-expired` 在連線、登入 POP3 或讀取 UIDL 清單時遇到網路錯誤（例如逾時），會依序等待 10、30、60 秒後重新連線。每個帳號最多嘗試四次，重試成功就不因這次錯誤寄信。若所有重試都失敗，排程結束時會透過第一個帳號的 NTU SMTP 寄一封告警。
+
+密碼遭拒、設定錯誤或開始處理郵件後發生的錯誤仍直接告警。這樣可避免重複轉寄或重做可能已提交的刪除操作。
 
 Test POP3 and optionally SMTP login:
 
